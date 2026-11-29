@@ -6,3 +6,4 @@ groq
 grpcio==1.85.1
 grpcio-tools==1.85.1
 protobuf==7.36.2
+pywin32==312; sys_platform == "win32"

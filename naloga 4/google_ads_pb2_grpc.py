@@ -49,6 +49,11 @@ class GoogleAdsServiceStub:
                 request_serializer=google__ads__pb2.GenerirajSkupinoRequest.SerializeToString,
                 response_deserializer=google__ads__pb2.GenerirajSkupinoResponse.FromString,
                 _registered_method=True)
+        self.PreveriSkupino = channel.unary_unary(
+                '/google_ads.GoogleAdsService/PreveriSkupino',
+                request_serializer=google__ads__pb2.PreveriSkupinoRequest.SerializeToString,
+                response_deserializer=google__ads__pb2.RezultatPreverjanja.FromString,
+                _registered_method=True)
         self.IzvoziOsnutek = channel.unary_unary(
                 '/google_ads.GoogleAdsService/IzvoziOsnutek',
                 request_serializer=google__ads__pb2.IzvoziOsnutekRequest.SerializeToString,
@@ -77,6 +82,12 @@ class GoogleAdsServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def PreveriSkupino(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def IzvoziOsnutek(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -100,6 +111,11 @@ def add_GoogleAdsServiceServicer_to_server(servicer, server):
                     servicer.GenerirajSkupino,
                     request_deserializer=google__ads__pb2.GenerirajSkupinoRequest.FromString,
                     response_serializer=google__ads__pb2.GenerirajSkupinoResponse.SerializeToString,
+            ),
+            'PreveriSkupino': grpc.unary_unary_rpc_method_handler(
+                    servicer.PreveriSkupino,
+                    request_deserializer=google__ads__pb2.PreveriSkupinoRequest.FromString,
+                    response_serializer=google__ads__pb2.RezultatPreverjanja.SerializeToString,
             ),
             'IzvoziOsnutek': grpc.unary_unary_rpc_method_handler(
                     servicer.IzvoziOsnutek,
@@ -188,6 +204,33 @@ class GoogleAdsService:
             '/google_ads.GoogleAdsService/GenerirajSkupino',
             google__ads__pb2.GenerirajSkupinoRequest.SerializeToString,
             google__ads__pb2.GenerirajSkupinoResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def PreveriSkupino(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/google_ads.GoogleAdsService/PreveriSkupino',
+            google__ads__pb2.PreveriSkupinoRequest.SerializeToString,
+            google__ads__pb2.RezultatPreverjanja.FromString,
             options,
             channel_credentials,
             insecure,

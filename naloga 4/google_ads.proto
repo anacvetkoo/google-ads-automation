@@ -8,6 +8,7 @@ service GoogleAdsService {
   rpc UstvariOsnutek(UstvariOsnutekRequest) returns (UstvariOsnutekResponse);
   rpc PridobiStran(PridobiStranRequest) returns (PridobiStranResponse);
   rpc GenerirajSkupino(GenerirajSkupinoRequest) returns (stream GenerirajSkupinoResponse);
+  rpc PreveriSkupino(PreveriSkupinoRequest) returns (RezultatPreverjanja);
   rpc IzvoziOsnutek(IzvoziOsnutekRequest) returns (IzvoziOsnutekResponse);
 }
 
@@ -89,6 +90,14 @@ message GenerirajSkupinoResponse {
     StanjeGeneriranja stanje = 1;
     PredlogSkupine skupina = 2;
   }
+  RezultatPreverjanja pregled = 3;
+}
+
+message PreveriSkupinoRequest { PredlogSkupine skupina = 1; }
+message RezultatPreverjanja {
+  bool izveden = 1;
+  bool ustrezen = 2;
+  repeated string napake = 3;
 }
 
 message IzvoziOsnutekRequest { CampaignDraft osnutek = 1; }

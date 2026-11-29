@@ -43,8 +43,9 @@ def pridobi_stran(url, naslov=NASLOV):
     return v_model(odgovor.stran, PodatkiStrani)
 
 
-def generiraj_skupino(kontekst, prikazi_stanje=None, naslov=NASLOV, timeout=110):
+def generiraj_skupino(kontekst, prikazi_stanje=None, naslov=NASLOV, timeout=110, *, s_pregledom=False):
     skupina = None
+    pregled = None
     zacetek = False
     try:
         with grpc.insecure_channel(naslov) as kanal:
@@ -60,6 +61,7 @@ def generiraj_skupino(kontekst, prikazi_stanje=None, naslov=NASLOV, timeout=110)
                             prikazi_stanje(odgovor.stanje.sporocilo)
                     elif vrsta == "skupina" and zacetek and skupina is None:
                         skupina = v_model(odgovor.skupina, PredlogSkupine)
+                        pregled = odgovor.pregled
                     else:
                         raise NapakaGRPC("Strežnik je vrnil nepričakovano zaporedje odgovorov.")
             finally:
@@ -69,7 +71,11 @@ def generiraj_skupino(kontekst, prikazi_stanje=None, naslov=NASLOV, timeout=110)
     #rezultat je uporaben šele po uspešnem zaključku celotnega toka
     if skupina is None:
         raise NapakaGRPC("Generiranje je bilo prekinjeno brez končnega rezultata.")
-    return skupina
+    return (skupina, pregled) if s_pregledom else skupina
+
+
+def preveri_skupino(skupina, naslov=NASLOV):
+    return _poklici("PreveriSkupino", pb.PreveriSkupinoRequest(skupina=v_proto(skupina)), 5, naslov)
 
 
 def izvozi_osnutek(osnutek, naslov=NASLOV):

@@ -11,13 +11,21 @@ from pydantic import ValidationError
 import google_ads_pb2 as pb
 import google_ads_pb2_grpc as rpc
 from grpc_mapping import v_model, v_proto
-from modeli import CampaignDraft, KontekstGeneriranja, NastavitveKampanje, PodatkiStrani
+from modeli import CampaignDraft, KontekstGeneriranja, NastavitveKampanje, PodatkiStrani, PredlogSkupine
 from ai_generator import generiraj_oglase
+from pipe_client import preveri_prek_cevi
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "naloga 2"))
 from parser import razcleni_stran
 
 NASLOV = "127.0.0.1:50051"
+
+
+def _tehnicni_pregled(skupina):
+    rezultat = preveri_prek_cevi(skupina.model_dump(mode="json"))
+    if rezultat is None:
+        return pb.RezultatPreverjanja(izveden=False)
+    return pb.RezultatPreverjanja(izveden=True, **rezultat)
 
 
 class GoogleAdsService(rpc.GoogleAdsServiceServicer):
@@ -65,7 +73,16 @@ class GoogleAdsService(rpc.GoogleAdsServiceServicer):
         except Exception:
             kontekst.abort(grpc.StatusCode.INTERNAL, "Pri generiranju oglasa je prišlo do napake.")
         if kontekst.is_active():
+            odgovor.pregled.CopyFrom(_tehnicni_pregled(skupina))
+        if kontekst.is_active():
             yield odgovor
+
+    def PreveriSkupino(self, zahtevek, kontekst):
+        try:
+            skupina = v_model(zahtevek.skupina, PredlogSkupine)
+        except ValidationError:
+            kontekst.abort(grpc.StatusCode.INVALID_ARGUMENT, "Podatki oglasne skupine niso veljavni.")
+        return _tehnicni_pregled(skupina)
 
     def IzvoziOsnutek(self, zahtevek, kontekst):
         try:

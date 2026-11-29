@@ -54,6 +54,7 @@ class TestGRPC(unittest.TestCase):
         self.parser = patch.object(streznik, "razcleni_stran", new_callable=AsyncMock).start()
         self.parser.return_value = stran().model_dump()
         self.generator = patch.object(streznik, "generiraj_oglase", side_effect=generiraj).start()
+        self.pregled = patch.object(streznik, "preveri_prek_cevi", return_value={"ustrezen": True, "napake": []}).start()
         self.addCleanup(patch.stopall)
         self.streznik = grpc.server(ThreadPoolExecutor(max_workers=4))
         rpc.add_GoogleAdsServiceServicer_to_server(streznik.GoogleAdsService(), self.streznik)
@@ -71,10 +72,10 @@ class TestGRPC(unittest.TestCase):
         storitve = pb.DESCRIPTOR.services_by_name
         self.assertEqual(list(storitve), ["GoogleAdsService"])
         metode = storitve["GoogleAdsService"].methods
-        self.assertEqual(len(metode), 4)
+        self.assertEqual(len(metode), 5)
         self.assertEqual([m.name for m in metode if m.server_streaming], ["GenerirajSkupino"])
-        self.assertEqual(len({m.input_type.full_name for m in metode}), 4)
-        self.assertEqual(len({m.output_type.full_name for m in metode}), 4)
+        self.assertEqual(len({m.input_type.full_name for m in metode}), 5)
+        self.assertEqual(len({m.output_type.full_name for m in metode}), 5)
 
     def test_pretvorbe(self):
         for model in [nastavitve(), stran(), kontekst(), generiraj(kontekst()), CampaignDraft(nastavitve=nastavitve())]:
@@ -118,6 +119,8 @@ class TestGRPC(unittest.TestCase):
         self.assertEqual([o.WhichOneof("vsebina") for o in odgovori], ["stanje", "skupina"])
         self.assertTrue(odgovori[0].stanje.poteka)
         self.assertEqual(v_model(odgovori[1].skupina, PredlogSkupine), generiraj(kontekst()))
+        self.assertTrue(odgovori[1].pregled.izveden)
+        self.assertTrue(odgovori[1].pregled.ustrezen)
 
     def test_neveljavni_zahtevki(self):
         primeri = [
@@ -248,7 +251,7 @@ class TestGRPC(unittest.TestCase):
 
     def test_streamlit_uporabniski_potek(self):
         #pravi gRPC klici z mock parserjem in generatorjem
-        for ime in ["ustvari_osnutek", "pridobi_stran", "generiraj_skupino", "izvozi_osnutek"]:
+        for ime in ["ustvari_osnutek", "pridobi_stran", "generiraj_skupino", "preveri_skupino", "izvozi_osnutek"]:
             funkcija = getattr(odjemalec, ime)
             patch.object(odjemalec, ime, partial(funkcija, naslov=self.naslov)).start()
         izvoz_klic = patch.object(odjemalec, "izvozi_osnutek", wraps=odjemalec.izvozi_osnutek).start()
@@ -271,8 +274,17 @@ class TestGRPC(unittest.TestCase):
             app.text_input[1].set_value(stran().url)
             klik("Generiraj ključne besede in oglas")
 
+        self.pregled.return_value = None
         dodaj("Prva")
+        self.assertTrue(any("prek poimenovane cevi" in opozorilo.value for opozorilo in app.warning))
+        self.pregled.return_value = {"ustrezen": False, "napake": ["Podvojen naslov: Prvi naslov"]}
+        klik("Ponovi tehnični pregled")
+        self.assertTrue(any("ni tehnično ustrezen" in napaka.value for napaka in app.error))
+        self.assertTrue(any("Podvojen naslov" in opis.value for opis in app.text))
+        self.generator.assert_called_once()
+        self.pregled.return_value = {"ustrezen": True, "napake": []}
         dodaj("Druga")
+        self.assertTrue(any("je tehnično ustrezen" in sporocilo.value for sporocilo in app.success))
         self.assertEqual(len(app.session_state.kampanja.skupine_oglasov), 2)
         izvoz_klic.assert_not_called()
         prej = app.session_state.kampanja.model_dump_json()

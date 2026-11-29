@@ -4,13 +4,15 @@ from urllib.parse import urlsplit
 import streamlit as st #iz python kode naredi spletni vmesnik
 
 from modeli import NastavitveKampanje, KontekstGeneriranja
-from grpc_client import NapakaGRPC, ustvari_osnutek, pridobi_stran, generiraj_skupino, izvozi_osnutek
+from grpc_client import NapakaGRPC, ustvari_osnutek, pridobi_stran, generiraj_skupino, preveri_skupino, izvozi_osnutek
 
 st.set_page_config(page_title="AI generator Google Ads kampanj", page_icon="📊", layout="wide")
 st.title("AI generator Google Ads kampanj")
 
 if "kampanja" not in st.session_state:
     st.session_state.kampanja = None
+if "pregledi" not in st.session_state:
+    st.session_state.pregledi = {}
 
 if st.session_state.kampanja is None:
     st.header("1. Ustvari kampanjo")
@@ -80,6 +82,25 @@ else:
                 [{"Opis": o, "Znaki": len(o)} for o in oglas.opisi],
                 use_container_width=True, hide_index=True,
             )
+            st.markdown("**Tehnični pregled prek poimenovane cevi**")
+            pregled = st.session_state.pregledi.get(skupina.ime)
+            if pregled is None or not pregled.izveden:
+                if st.button("Ponovi tehnični pregled", key=f"pregled_{i}"):
+                    try:
+                        with st.spinner("Preverjanje oglasa ..."):
+                            pregled = preveri_skupino(skupina)
+                        st.session_state.pregledi[skupina.ime] = pregled
+                        if pregled.izveden:
+                            st.rerun()
+                    except NapakaGRPC as napaka:
+                        st.error(str(napaka))
+                st.warning("Tehničnega preverjanja prek poimenovane cevi ni bilo mogoče izvesti.")
+            elif pregled.ustrezen:
+                st.success("Oglas je tehnično ustrezen.")
+            else:
+                st.error("Oglas ni tehnično ustrezen.")
+                for napaka in pregled.napake:
+                    st.text(napaka)
 
     if st.button("+ Dodaj skupino oglasov", type="primary"):
         st.session_state.prikazi_obrazec_skupine = True
@@ -118,12 +139,13 @@ else:
                     )
                     with st.spinner("Generiranje ključnih besed in oglasa ..."):
                         stanje = st.empty()
-                        skupina = generiraj_skupino(kontekst, prikazi_stanje=stanje.info)
+                        skupina, pregled = generiraj_skupino(kontekst, prikazi_stanje=stanje.info, s_pregledom=True)
                         stanje.success("Skupina je uspešno ustvarjena.")
                     #posodobitev osnutka šele po uspešnem zaključku streaminga
                     novi_osnutek = osnutek.model_copy(deep=True)
                     novi_osnutek.skupine_oglasov.append(skupina)
                     st.session_state.kampanja = novi_osnutek
+                    st.session_state.pregledi[skupina.ime] = pregled
                     st.session_state.izvoz = None
                     st.session_state.prikazi_obrazec_skupine = False
                     st.rerun()
@@ -152,6 +174,7 @@ else:
     st.divider()
     if st.button("Začni novo kampanjo"):
         st.session_state.kampanja = None
+        st.session_state.pregledi = {}
         st.session_state.izvoz = None
         st.session_state.prikazi_obrazec_skupine = False
         st.rerun()
