@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import sys
+from uuid import UUID
 
 import grpc
 from pydantic import ValidationError
@@ -14,6 +15,7 @@ from grpc_mapping import v_model, v_proto
 from modeli import CampaignDraft, KontekstGeneriranja, NastavitveKampanje, PodatkiStrani, PredlogSkupine
 from ai_generator import generiraj_oglase
 from pipe_client import preveri_prek_cevi
+from rabbitmq_publisher import objavi_skupino
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "naloga 2"))
 from parser import razcleni_stran
@@ -75,6 +77,15 @@ class GoogleAdsService(rpc.GoogleAdsServiceServicer):
         if kontekst.is_active():
             odgovor.pregled.CopyFrom(_tehnicni_pregled(skupina))
         if kontekst.is_active():
+            #identifikator kampanje potuje kot metapodatek gRPC
+            id_kampanje = dict(kontekst.invocation_metadata()).get("campaign-id")
+            if id_kampanje:
+                try:
+                    id_kampanje = str(UUID(id_kampanje))
+                except ValueError:
+                    id_kampanje = None
+                if id_kampanje and not objavi_skupino(skupina.ime, id_kampanje):
+                    kontekst.set_trailing_metadata((("rabbitmq-publish-status", "unconfirmed"),))
             yield odgovor
 
     def PreveriSkupino(self, zahtevek, kontekst):

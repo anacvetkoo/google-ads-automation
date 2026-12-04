@@ -1,10 +1,33 @@
 # streamlit aplikacija
+from datetime import datetime
+import sqlite3
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import streamlit as st #iz python kode naredi spletni vmesnik
 
 from modeli import NastavitveKampanje, KontekstGeneriranja
 from grpc_client import NapakaGRPC, ustvari_osnutek, pridobi_stran, generiraj_skupino, preveri_skupino, izvozi_osnutek
+from obvestila import preberi_obvestila
+
+
+@st.fragment(run_every="2s")
+def prikazi_obvestila(id_kampanje):
+    st.subheader("Obvestila o dogodkih")
+    for ime in st.session_state.nepotrjene_objave:
+        st.warning(f"RabbitMQ ni potrdil objave dogodka za skupino »{ime}«.")
+    try:
+        obvestila = preberi_obvestila(id_kampanje)
+    except sqlite3.Error:
+        st.warning("Branje obvestil trenutno ni mogoče.")
+        return
+    if not obvestila:
+        st.caption("Za to kampanjo še ni obdelanih obvestil.")
+    for cas, ime, besedilo in obvestila:
+        lokalni_cas = datetime.fromisoformat(cas).astimezone()
+        st.caption(f"{lokalni_cas:%d.%m.%Y %H:%M:%S %Z} · {ime}")
+        st.text(besedilo)
+
 
 st.set_page_config(page_title="AI generator Google Ads kampanj", page_icon="📊", layout="wide")
 st.title("AI generator Google Ads kampanj")
@@ -13,6 +36,9 @@ if "kampanja" not in st.session_state:
     st.session_state.kampanja = None
 if "pregledi" not in st.session_state:
     st.session_state.pregledi = {}
+if "id_kampanje" not in st.session_state:
+    st.session_state.id_kampanje = str(uuid4())
+    st.session_state.nepotrjene_objave = []
 
 if st.session_state.kampanja is None:
     st.header("1. Ustvari kampanjo")
@@ -56,6 +82,7 @@ else:
         f"**Jezik:** {osnutek.nastavitve.jezik}"
     )
     st.write(f"**Število skupin oglasov:** {len(osnutek.skupine_oglasov)}")
+    prikazi_obvestila(st.session_state.id_kampanje)
 
     st.subheader("Skupine oglasov")
     for i, skupina in enumerate(osnutek.skupine_oglasov, start=1):
@@ -139,7 +166,11 @@ else:
                     )
                     with st.spinner("Generiranje ključnih besed in oglasa ..."):
                         stanje = st.empty()
-                        skupina, pregled = generiraj_skupino(kontekst, prikazi_stanje=stanje.info, s_pregledom=True)
+                        skupina, pregled = generiraj_skupino(
+                            kontekst, prikazi_stanje=stanje.info, s_pregledom=True,
+                            id_kampanje=st.session_state.id_kampanje,
+                            ob_nepotrjeni_objavi=st.session_state.nepotrjene_objave.append,
+                        )
                         stanje.success("Skupina je uspešno ustvarjena.")
                     #posodobitev osnutka šele po uspešnem zaključku streaminga
                     novi_osnutek = osnutek.model_copy(deep=True)
@@ -175,6 +206,8 @@ else:
     if st.button("Začni novo kampanjo"):
         st.session_state.kampanja = None
         st.session_state.pregledi = {}
+        st.session_state.id_kampanje = str(uuid4())
+        st.session_state.nepotrjene_objave = []
         st.session_state.izvoz = None
         st.session_state.prikazi_obrazec_skupine = False
         st.rerun()

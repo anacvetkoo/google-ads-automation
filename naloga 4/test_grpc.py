@@ -251,6 +251,7 @@ class TestGRPC(unittest.TestCase):
 
     def test_streamlit_uporabniski_potek(self):
         #pravi gRPC klici z mock parserjem in generatorjem
+        objava = self.enterContext(patch.object(streznik, "objavi_skupino", side_effect=[False, True, True]))
         for ime in ["ustvari_osnutek", "pridobi_stran", "generiraj_skupino", "preveri_skupino", "izvozi_osnutek"]:
             funkcija = getattr(odjemalec, ime)
             patch.object(odjemalec, ime, partial(funkcija, naslov=self.naslov)).start()
@@ -276,6 +277,8 @@ class TestGRPC(unittest.TestCase):
 
         self.pregled.return_value = None
         dodaj("Prva")
+        objava.assert_called_once_with("Prva", app.session_state.id_kampanje)
+        self.assertTrue(any("RabbitMQ ni potrdil objave" in opozorilo.value for opozorilo in app.warning))
         self.assertTrue(any("prek poimenovane cevi" in opozorilo.value for opozorilo in app.warning))
         self.pregled.return_value = {"ustrezen": False, "napake": ["Podvojen naslov: Prvi naslov"]}
         klik("Ponovi tehnični pregled")
@@ -296,10 +299,12 @@ class TestGRPC(unittest.TestCase):
         self.assertEqual(izvoz_klic.call_count, 1)
         app.run()
         self.assertEqual(izvoz_klic.call_count, 1)
+        self.assertEqual(objava.call_count, 2)
         self.assertEqual(json.loads(app.session_state.izvoz.json_vsebina), app.session_state.kampanja.model_dump(mode="json"))
         dodaj("prva")
         self.assertTrue(any("že obstaja" in napaka.value for napaka in app.error))
         self.assertEqual(self.generator.call_count, 2)
+        self.assertEqual(objava.call_count, 2)
         prej = app.session_state.kampanja.model_dump_json()
         prejsnji_izvoz = app.session_state.izvoz.json_vsebina
         self.generator.side_effect = RuntimeError("skrivnost")
@@ -313,6 +318,7 @@ class TestGRPC(unittest.TestCase):
         klik("Generiraj ključne besede in oglas")
         self.assertEqual(len(app.session_state.kampanja.skupine_oglasov), 3)
         self.assertIsNone(app.session_state.izvoz)
+        self.assertEqual(objava.call_count, 3)
         self.assertEqual(len(app.exception), 0)
         klik("Začni novo kampanjo")
         self.assertIsNone(app.session_state.kampanja)

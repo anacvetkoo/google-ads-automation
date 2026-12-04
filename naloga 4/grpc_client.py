@@ -43,14 +43,18 @@ def pridobi_stran(url, naslov=NASLOV):
     return v_model(odgovor.stran, PodatkiStrani)
 
 
-def generiraj_skupino(kontekst, prikazi_stanje=None, naslov=NASLOV, timeout=110, *, s_pregledom=False):
+def generiraj_skupino(
+    kontekst, prikazi_stanje=None, naslov=NASLOV, timeout=110, *,
+    s_pregledom=False, id_kampanje=None, ob_nepotrjeni_objavi=None,
+):
     skupina = None
     pregled = None
     zacetek = False
+    metadata = (("campaign-id", id_kampanje),) if id_kampanje else None
     try:
         with grpc.insecure_channel(naslov) as kanal:
             tok = rpc.GoogleAdsServiceStub(kanal).GenerirajSkupino(
-                pb.GenerirajSkupinoRequest(kontekst=v_proto(kontekst)), timeout=timeout,
+                pb.GenerirajSkupinoRequest(kontekst=v_proto(kontekst)), timeout=timeout, metadata=metadata,
             )
             try:
                 for odgovor in tok:
@@ -64,6 +68,7 @@ def generiraj_skupino(kontekst, prikazi_stanje=None, naslov=NASLOV, timeout=110,
                         pregled = odgovor.pregled
                     else:
                         raise NapakaGRPC("Strežnik je vrnil nepričakovano zaporedje odgovorov.")
+                objava = dict(tok.trailing_metadata()).get("rabbitmq-publish-status")
             finally:
                 tok.cancel()
     except grpc.RpcError as napaka:
@@ -71,6 +76,8 @@ def generiraj_skupino(kontekst, prikazi_stanje=None, naslov=NASLOV, timeout=110,
     #rezultat je uporaben šele po uspešnem zaključku celotnega toka
     if skupina is None:
         raise NapakaGRPC("Generiranje je bilo prekinjeno brez končnega rezultata.")
+    if objava == "unconfirmed" and ob_nepotrjeni_objavi:
+        ob_nepotrjeni_objavi(skupina.ime)
     return (skupina, pregled) if s_pregledom else skupina
 
 

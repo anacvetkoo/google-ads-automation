@@ -1,4 +1,4 @@
-# Avtomatizirana priprava Google Ads kampanj – gRPC in poimenovane cevi
+# Avtomatizirana priprava Google Ads kampanj
 
 Streamlit aplikacija z vsebino spletne strani in Groq LLM pripravi ključne besede
 ter en oglas RSA na skupino. Rezultat je JSON osnutek; kampanje ne objavi v Google Ads.
@@ -58,6 +58,33 @@ Streamlit prikaže oglas in opozorilo. Gumb »Ponovi tehnični pregled« pošlje
 ustvarjeno skupino s klicem `PreveriSkupino` brez klica Groq.
 Rezultati pregledov so shranjeni v seji za prikaz pod posameznim oglasom.
 
+### Obvestila prek RabbitMQ
+
+Ob uspešnem generiranju nove skupine gRPC strežnik prek `rabbitmq_publisher.py`
+objavi dogodek `AD_GROUP_GENERATED` v JSON prek AMQP. Vsebuje UUID dogodka,
+tip, čas v UTC, dejansko ime skupine in UUID kampanje. Streamlit ustvari UUID
+v seji in ga pošlje kot metapodatek gRPC. Starejši gRPC odjemalci lahko še
+vedno generirajo skupine brez metapodatka in brez dogodka. Ponovni izris,
+tehnični pregled in izvoz ne sprožijo objave.
+
+Publisher in consumer deklarirata trajno vrsto `google_ads_events`. Privzeti
+direct exchange (prazno ime) usmeri sporočilo po imenu vrste. Publisher pošlje
+trajno sporočilo in počaka na potrditev brokerja (publisher confirm).
+Ob izpadu brokerja skupina ostane uporabna, Streamlit pa prikaže opozorilo o
+nepotrjeni objavi. Objava se samodejno ne ponavlja.
+
+`rabbitmq_consumer.py` je samostojen proces s `prefetch_count=1`. Preveri
+JSON, sestavi besedilo in ga zapiše v lokalno `obvestila.sqlite3`. Sporočilo
+potrdi z `basic_ack` šele po potrditvi zapisa. Ponovno dostavljen UUID ne
+ustvari druge vrstice. Neveljavno sporočilo zavrne brez ponovne dostave.
+Ob napaki SQLite sporočilo vrne v vrsto in po premoru ponovno vzpostavi
+povezavo. Brez consumerja čakajo sporočila v RabbitMQ.
+
+Razdelek »Obvestila o dogodkih« prek `st.fragment(run_every="2s")` samodejno
+prebere obdelana obvestila za odprto kampanjo. Prikaže čas v lokalnem pasu
+strežnika Streamlit, ime skupine in besedilo. Nova kampanja dobi nov UUID,
+tudi če ima enako ime. Osvežitev celotne strani za prikaz obvestil ni potrebna.
+
 ## Namestitev (Windows 11, CMD)
 
 Preverjeno s Python 3.13.0. `requirements.txt` vključuje pywin32 za Windows.
@@ -79,6 +106,24 @@ py -3.13 -m venv .venv
 
 Obstoječa `.env` ostane nespremenjena. Strežnik potrebuje `GROQ_API_KEY`;
 `GROQ_MODEL` je neobvezen (privzeto `openai/gpt-oss-20b`). Ključ ostane na strežniku.
+
+Zaženi Docker Desktop. Ob prvem zagonu ustvari vsebnik RabbitMQ. Vrati sta
+objavljeni samo na lokalnem računalniku.
+
+```cmd
+docker run -d --name rabbitmq -p 127.0.0.1:5672:5672 -p 127.0.0.1:15672:15672 -v google-ads-rabbitmq:/var/lib/rabbitmq rabbitmq:4-management
+docker exec rabbitmq rabbitmq-diagnostics -q ping
+```
+
+Če vsebnik `rabbitmq` že obstaja, ga zaženi z `docker start rabbitmq`.
+Upravljalni vmesnik je na `http://localhost:15672` (privzeto `guest` / `guest`).
+Privzeti nastavitvi aplikacije sta spodaj. Za prilagoditev ju dodaj v obstoječo
+`.env` ali nastavi v terminalih za gRPC strežnik in consumer.
+
+```dotenv
+RABBITMQ_URL=amqp://guest:guest@localhost:5672/
+RABBITMQ_QUEUE=google_ads_events
+```
 
 ## Generiranje in zagon
 
@@ -104,6 +149,13 @@ cd /d "C:\TIDS projekt\google-ads-automation\naloga 4"
 ```
 
 Tretji terminal CMD
+
+```cmd
+cd /d "C:\TIDS projekt\google-ads-automation\naloga 4"
+.\.venv\Scripts\python.exe rabbitmq_consumer.py
+```
+
+Četrti terminal CMD
 
 ```cmd
 cd /d "C:\TIDS projekt\google-ads-automation\naloga 4"
@@ -135,8 +187,18 @@ njegov rezultat se zavrže.
 ## Testi in ročni preizkus
 
 ```cmd
-.\.venv\Scripts\python.exe -m unittest -v test_pipe test_grpc
+.\.venv\Scripts\python.exe -m unittest -v test_pipe test_grpc test_rabbitmq
 .\.venv\Scripts\python.exe -m pip check
+```
+
+Integracijski preizkus z dejanskim RabbitMQ in Chromiumom uporablja začasno
+vrsto in bazo ter nadomestke za parser, Groq in tehnični pregled. Pred zagonom
+ustavi svoj gRPC strežnik, ker test uporablja vrata 50051.
+
+```cmd
+set "TEST_RABBITMQ_BROWSER=1"
+.\.venv\Scripts\python.exe -m unittest -v test_rabbitmq_browser
+set "TEST_RABBITMQ_BROWSER="
 ```
 
 `test_pipe` uporablja pravo poimenovano cev in ločene strežniške procese. Preveri
@@ -145,7 +207,7 @@ nedosegljivost, zakasnjen zagon in proces brez odgovora.
 `test_grpc` uporablja pravo lokalno gRPC povezavo, nadomestke za parser in generator
 ter Streamlit AppTest. Preveri tudi prikaz napak pregleda in ponovitev brez Groq.
 
-Ročno zaženi vse tri procese.
+Ročno zaženi RabbitMQ in vse štiri procese.
 
 1. »Ustvari kampanjo«: `UstvariOsnutek` vrne osnutek in aplikacija prikaže nastavitve.
 2. Dodaj skupino z javnim URL-jem: `PridobiStran` pridobi vsebino, `GenerirajSkupino`
@@ -166,3 +228,25 @@ po zgornjem ukazu. Testi sami zaženejo in ustavijo ločene procese z lastnimi c
 
 Dejanski preizkus strani in generiranja potrebuje Chromium, internet ter veljaven
 Groq ključ z razpoložljivo kvoto; avtomatski testi teh zunanjih storitev ne potrjujejo.
+
+### Ročni preizkus RabbitMQ
+
+1. Ustvari kampanjo in dodaj skupino z javnim URL-jem. V terminalu consumerja
+   preveri izpis prejema in obdelave. V razdelku »Obvestila o dogodkih« preveri
+   čas, ime skupine in besedilo.
+2. S Ctrl+C ustavi samo consumer. Dodaj dve skupini z različnima imenoma.
+   V RabbitMQ Management odpri **Queues and Streams → google_ads_events**.
+   Preveri dve čakajoči sporočili v stolpcu **Ready**. Obvestil zanju še ni.
+3. V istem terminalu znova zaženi `rabbitmq_consumer.py`. Pusti odprto isto
+   stran in počakaj, da se pojavita obe obvestili. Preveri, da je **Ready** 0
+   ter da terminal izpiše dva dogodka z različnima ID-jema.
+4. V CMD zaženi `docker stop rabbitmq` in dodaj še eno skupino. Prikazati se
+   morata skupina in opozorilo o nepotrjeni objavi, brez obvestila za to
+   skupino. Z `docker start rabbitmq` obnovi povezavo in dodaj novo skupino.
+   Consumer se poveže samodejno.
+5. Klikni »Pripravi JSON osnutek za prenos« in preveri, da ponovni izris ni
+   ustvaril novih dogodkov. Za ponovljeno dostavo istega ID-ja zaženi
+   `test_rabbitmq`, ki isto sporočilo obdela dvakrat in preveri samo eno
+   vrstico. Odpri drugo sejo v zasebnem oknu in ustvari istoimensko kampanjo.
+   Obvestila prve kampanje se tam ne smejo prikazati.
+6. Preveri še gRPC, poimenovano cev in JSON izvoz po korakih v prejšnjem razdelku.
